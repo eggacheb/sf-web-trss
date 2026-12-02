@@ -110,6 +110,7 @@ function installGlobals() {
     },
   }
   globalThis.Bot = {
+    uin: [],
     adapter: [],
     bots: {},
     makeLog(level, message) { logLines.push({ level, message: String(message) }) },
@@ -161,6 +162,30 @@ test('后端是历史消息的唯一数据源', async (t) => {
     const mod = await import(pathToFileURL(path.join(pluginDir, 'index.js')).href)
     adapter = mod.adapter
     await adapter.load()
+
+    await t.test('适配器登记 Bot.uin、幂等 load 与锅巴展示字段完整', async () => {
+      assert.ok(globalThis.Bot.uin.includes('web_adapter'), 'adapter.load() 完成后应将 web_adapter 登记进 Bot.uin')
+      assert.equal(globalThis.Bot.uin.filter((id) => id === 'web_adapter').length, 1, 'Bot.uin 不应重复登记 web_adapter')
+      const connectCountBefore = emittedEvents.filter(
+        (item) => item.event === 'connect.web_adapter' && item.data?.self_id === 'web_adapter'
+      ).length
+      assert.equal(connectCountBefore, 1, '首次加载应触发一次 connect.web_adapter 事件')
+
+      // 模拟宿主 adapter loader 再次幂等调用 load() 及 createBot()，验证不重复登记与不重复发事件
+      await adapter.load()
+      adapter.createBot()
+      assert.equal(globalThis.Bot.uin.filter((id) => id === 'web_adapter').length, 1, '重复 load/createBot 后 Bot.uin 不应重复')
+      const connectCountAfter = emittedEvents.filter(
+        (item) => item.event === 'connect.web_adapter' && item.data?.self_id === 'web_adapter'
+      ).length
+      assert.equal(connectCountAfter, 1, '重复 load/createBot 不应重复触发 connect.web_adapter')
+
+      // 校验 Bot.bots 元数据（锅巴候选下拉依赖 info.nickname 与 adapter.name）
+      const botEntry = globalThis.Bot.bots.web_adapter
+      assert.ok(botEntry, 'Bot.bots 应包含 web_adapter 实例')
+      assert.equal(botEntry.info?.nickname, '云崽 Web 对话')
+      assert.equal(botEntry.adapter?.name, 'Web Adapter')
+    })
 
     client = new WebSocket(`ws://127.0.0.1:${port}`)
     await once(client, 'open')

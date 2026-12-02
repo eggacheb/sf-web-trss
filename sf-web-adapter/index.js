@@ -912,9 +912,16 @@ export const adapter = new class SFWebAdapter {
     this._loadPromise = null
   }
 
+  ensureBotUin() {
+    if (Array.isArray(Bot.uin) && !Bot.uin.includes(botId)) {
+      Bot.uin.push(botId)
+    }
+  }
+
   createBot() {
     if (Bot[botId] && !Bot[botId]._stop) {
       this.bots.set(botId, Bot[botId])
+      this.ensureBotUin()
       return Bot[botId]
     }
 
@@ -945,6 +952,9 @@ export const adapter = new class SFWebAdapter {
     this.bots.set(botId, Bot[botId])
     Bot.makeLog('mark', `${this.name}(${this.id}) 已连接: ${Bot[botId].nickname}`, botId)
     Bot.em(`connect.${botId}`, { self_id: botId })
+    // 顶层 load() 可能早于宿主挂载 connect 监听，保底把账号登记进 Bot.uin，
+    // 让锅巴白名单/提供商绑定等依赖 Bot.uin 的插件都能识别到 web_adapter。
+    this.ensureBotUin()
     return Bot[botId]
   }
 
@@ -954,8 +964,8 @@ export const adapter = new class SFWebAdapter {
 
     this._loadPromise = (async () => {
       try {
-        this.createBot()
         await startWebServer()
+        this.createBot()
         sweepMediaStorage(true).catch(() => {})
         this._loaded = true
       } catch (err) {
@@ -1150,7 +1160,9 @@ export const adapter = new class SFWebAdapter {
 }
 
 Bot.adapter.push(adapter)
-adapter.load()
+adapter.load().catch((err) => {
+  Bot.makeLog('error', `Web 适配器启动失败: ${err.message}`, LOG_TAG, true)
+})
 
 let ret = []
 const files = fs
